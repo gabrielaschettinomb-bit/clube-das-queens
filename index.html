@@ -151,6 +151,14 @@ nav.abas{position:fixed;left:0;right:0;bottom:0;z-index:40;background:#fff;
 .fig-op{width:48px;height:48px;border-radius:12px;border:2px solid var(--creme-borda);
   background:#fff;display:grid;place-items:center;padding:6px}
 .fig-op[aria-pressed="true"]{border-color:var(--rosa-forte);background:var(--rosa-claro)}
+.paleta{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.cor-op{width:44px;height:44px;border-radius:50%;background:var(--c);
+  border:2px solid var(--creme-borda);box-shadow:inset 0 0 0 0 #fff;transition:box-shadow .12s,border-color .12s}
+.cor-op[aria-pressed="true"]{border-color:var(--carvao);box-shadow:inset 0 0 0 3px #fff}
+.cor-livre{display:flex;align-items:center;gap:12px}
+.cor-livre input[type=color]{width:52px;height:52px;flex:0 0 52px;padding:3px;min-height:52px;
+  border:1.5px solid var(--creme-borda);border-radius:14px;background:#fff;cursor:pointer}
+.cor-livre span{font-size:.9rem;font-weight:500;color:var(--texto);text-transform:none;letter-spacing:0;margin:0}
 
 /* ---------- ranking ---------- */
 .podio{display:flex;align-items:flex-end;justify-content:center;gap:10px;margin:14px 0 20px}
@@ -327,6 +335,34 @@ function capaHTML(livro, cls=""){
   if (u) return `<img class="capa ${cls}" src="${esc(u)}" alt="" loading="lazy">`;
   return `<div class="capa ph ${cls}">${esc((livro?.titulo||"").slice(0,32))}</div>`;
 }
+/* ---------- escolha de cor ---------- */
+function paletaCores(id, atual, rotulo = "Sua cor"){
+  const cor = atual || CORES[0];
+  return `<span class="campo"><span>${esc(rotulo)}</span>
+    <span class="paleta" id="${id}-sw">${CORES.map(c =>
+      `<button type="button" class="cor-op" data-cor="${c}" style="--c:${c}"
+        aria-pressed="${c.toLowerCase() === cor.toLowerCase()}" aria-label="Cor ${c}"></button>`).join("")}</span>
+    <span class="cor-livre">
+      <input type="color" id="${id}-wheel" value="${esc(cor)}" aria-label="Escolher qualquer cor">
+      <span>Ou toque aqui e escolha<br>qualquer cor que você quiser</span>
+    </span>
+    <input type="hidden" id="${id}-cor" value="${esc(cor)}"></span>`;
+}
+function ligarPaleta(id){
+  const sw = document.getElementById(`${id}-sw`);
+  const wheel = document.getElementById(`${id}-wheel`);
+  const campo = document.getElementById(`${id}-cor`);
+  if (!sw || !wheel || !campo) return;
+  const marcar = c => {
+    campo.value = c;
+    wheel.value = c;
+    sw.querySelectorAll("[data-cor]").forEach(b =>
+      b.setAttribute("aria-pressed", b.dataset.cor.toLowerCase() === c.toLowerCase()));
+  };
+  sw.onclick = e => { const b = e.target.closest("[data-cor]"); if (b) marcar(b.dataset.cor); };
+  wheel.oninput = () => marcar(wheel.value);
+}
+
 /* ---------- envio de capa ---------- */
 async function reduzirImagem(file){
   const bmp = await createImageBitmap(file);
@@ -514,19 +550,12 @@ function formularioCriar(){
     <label class="campo"><span>Seu nome</span><input id="n-nome" autocomplete="name" placeholder="Como as meninas te chamam"></label>
     <label class="campo"><span>Apelido (seu login)</span><input id="n-apelido" autocomplete="off" placeholder="gabi"></label>
     <label class="campo"><span>PIN (4 a 8 dígitos)</span><input id="n-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="••••"></label>
-    <span class="campo"><span>Sua cor</span>
-      <span class="fig-grid" id="n-cores">${CORES.map((c,i)=>`<button class="fig-op" data-cor="${c}" aria-pressed="${i===0}" style="background:${c};border-color:${c}" aria-label="Cor ${i+1}"></button>`).join("")}</span>
-    </span>
+    ${paletaCores("n", CORES[0], "Sua cor no clube")}
     <div id="criar-erro"></div>
     <button class="btn full" id="criar">Entrar para o clube</button>
     <button class="btn sec full sm" id="voltar" style="margin-top:10px">Voltar</button>`;
 
-  let cor = CORES[0];
-  corpo.querySelector("#n-cores").onclick = e => {
-    const b = e.target.closest("[data-cor]"); if (!b) return;
-    cor = b.dataset.cor;
-    corpo.querySelectorAll("#n-cores .fig-op").forEach(x => x.setAttribute("aria-pressed", x === b));
-  };
+  ligarPaleta("n");
   document.getElementById("voltar").onclick = telaLogin;
   document.getElementById("criar").onclick = async () => {
     const nome = document.getElementById("n-nome").value.trim();
@@ -537,7 +566,7 @@ function formularioCriar(){
       alvo.innerHTML = `<p class="erro">Preencha nome, apelido e um PIN de pelo menos 4 dígitos.</p>`; return;
     }
     const bt = document.getElementById("criar"); bt.disabled = true; bt.textContent = "Criando…";
-    const { data:r, error } = await sb.rpc("clube_criar_queen", { p_nome:nome, p_apelido:apelido, p_pin:pin, p_cor:cor });
+    const { data:r, error } = await sb.rpc("clube_criar_queen", { p_nome:nome, p_apelido:apelido, p_pin:pin, p_cor: document.getElementById("n-cor").value });
     if (error){
       alvo.innerHTML = `<p class="erro">${esc(error.message.includes("apelido") ? "Esse apelido já é de outra Queen." : "Não deu certo. Tenta de novo.")}</p>`;
       bt.disabled = false; bt.textContent = "Entrar para o clube"; return;
@@ -1256,24 +1285,17 @@ function telaPerfil(){
     <label class="campo"><span>Nome</span><input id="e-nome" value="${esc(EU.nome)}"></label>
     <label class="campo"><span>Meta de livros no ano</span>
       <input id="e-meta" type="number" inputmode="numeric" min="1" max="365" value="${EU.meta_anual}"></label>
-    <span class="campo"><span>Minha cor</span>
-      <span class="fig-grid" id="e-cores">${CORES.map(c =>
-        `<button class="fig-op" data-cor="${c}" aria-pressed="${c===EU.cor}" style="background:${c};border-color:${c}" aria-label="cor"></button>`).join("")}</span></span>
+    ${paletaCores("e", EU.cor, "Minha cor")}
     <button class="btn full" id="e-ok">Salvar</button>
     <button class="btn sec full sm" id="e-pin" style="margin-top:10px">Trocar meu PIN</button>
     <button class="btn sec full sm" id="e-sair" style="margin-top:10px">Sair da conta</button>`);
 
-  let cor = EU.cor;
-  document.getElementById("e-cores").onclick = e => {
-    const b = e.target.closest("[data-cor]"); if (!b) return;
-    cor = b.dataset.cor;
-    document.querySelectorAll("#e-cores .fig-op").forEach(x => x.setAttribute("aria-pressed", x === b));
-  };
+  ligarPaleta("e");
   document.getElementById("e-ok").onclick = async () => {
     const campos = {
       nome: document.getElementById("e-nome").value.trim() || EU.nome,
       meta_anual: Math.max(1, Math.min(365, Number(document.getElementById("e-meta").value) || 12)),
-      cor
+      cor: document.getElementById("e-cor").value
     };
     const { error } = await sb.from("clube_queens").update(campos).eq("id", EU.id);
     if (error){ toast("Não consegui salvar."); return; }
